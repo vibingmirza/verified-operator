@@ -58,17 +58,21 @@ numbers, not vibes.
 
 ## Setup
 
-1. Install Docker and Docker Compose.
-2. Get an Anthropic API key: https://console.anthropic.com
-3. Set your key:
+This runs on either provider:
+
+- **Gemini (free, no card needed)** — the default. Get a key at https://aistudio.google.com/apikey
+- **Claude computer-use (paid, more capable)** — get a key at https://console.anthropic.com, and set `OPERATOR_PROVIDER=anthropic`
+
+1. Install Docker and Docker Compose (or use a browser-based option like GitHub Codespaces).
+2. Set your key:
    ```bash
-   export ANTHROPIC_API_KEY=sk-ant-...
+   export GEMINI_API_KEY=your-key-here
    ```
-4. Build and run everything:
+3. Build and run everything:
    ```bash
    docker compose up --build
    ```
-5. Open the dashboard: http://localhost:7000
+4. Open the dashboard: http://localhost:7000 (or the forwarded port URL if using Codespaces)
 
 ## Running a single task from the CLI
 

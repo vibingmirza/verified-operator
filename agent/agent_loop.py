@@ -17,17 +17,22 @@ MAX_STEPS_PER_TASK, whichever comes first.
 """
 import time
 
-import anthropic
-
 from config import (
-    ANTHROPIC_API_KEY, MODEL, MAX_STEPS_PER_TASK,
+    ANTHROPIC_API_KEY, MODEL, MAX_STEPS_PER_TASK, PROVIDER,
     DISPLAY_WIDTH, DISPLAY_HEIGHT,
 )
 from sandbox_client import SandboxClient
 from audit import AuditTrail, StepRecord
-from verifier import verify_step
 
-client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+_anthropic_client = None
+
+
+def _get_anthropic_client():
+    global _anthropic_client
+    if _anthropic_client is None:
+        import anthropic
+        _anthropic_client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    return _anthropic_client
 
 SYSTEM_PROMPT = """You are a careful computer-use operator. You control a real browser
 in a sandboxed environment through screenshots and simulated mouse/keyboard actions.
@@ -111,7 +116,11 @@ def _execute_action(sandbox: SandboxClient, action_input: dict) -> None:
         raise ValueError(f"Unhandled action: {action}")
 
 
-def run_task(task: str, start_url: str | None = None) -> AuditTrail:
+def run_task_anthropic(task: str, start_url: str | None = None) -> AuditTrail:
+    """Claude computer-use tool version (paid API, most capable)."""
+    from verifier import verify_step
+    client = _get_anthropic_client()
+
     sandbox = SandboxClient()
     if not sandbox.health():
         raise RuntimeError("Sandbox is not reachable. Is the container running?")
@@ -228,6 +237,106 @@ def run_task(task: str, start_url: str | None = None) -> AuditTrail:
 
     audit.finish(outcome, outcome_reason)
     return audit
+
+
+def _execute_gemini_action(sandbox: SandboxClient, action: dict) -> None:
+    """Translate a Gemini-decided action into a sandbox_client call."""
+    t = action.get("type")
+    if t == "left_click":
+        sandbox.left_click(action["x"], action["y"])
+    elif t == "double_click":
+        sandbox.double_click(action["x"], action["y"])
+    elif t == "right_click":
+        sandbox.right_click(action["x"], action["y"])
+    elif t == "type":
+        sandbox.type_text(action.get("text", ""))
+    elif t == "key":
+        sandbox.key(action.get("text", ""))
+    elif t == "scroll":
+        sandbox.scroll(action.get("scroll_amount", 3))
+    elif t == "wait":
+        time.sleep(1)
+    else:
+        raise ValueError(f"Unhandled action: {t}")
+
+
+def run_task_gemini(task: str, start_url: str | None = None) -> AuditTrail:
+    """Free-tier version: Gemini vision + JSON action output instead of Claude's computer-use tool."""
+    from gemini_provider import decide_action, verify_step_gemini
+
+    sandbox = SandboxClient()
+    if not sandbox.health():
+        raise RuntimeError("Sandbox is not reachable. Is the container running?")
+
+    audit = AuditTrail(task=task)
+
+    if start_url:
+        sandbox.navigate(start_url)
+        time.sleep(2)
+
+    history: list[str] = []
+    step_number = 0
+    outcome = "aborted"
+    outcome_reason = "max steps reached"
+
+    while step_number < MAX_STEPS_PER_TASK:
+        current_shot = sandbox.screenshot()
+
+        try:
+            decision = decide_action(task, current_shot, history, DISPLAY_WIDTH, DISPLAY_HEIGHT)
+        except Exception as e:
+            outcome_reason = f"provider error: {e}"
+            break
+
+        reasoning = decision.get("reasoning", "")
+
+        if decision.get("done"):
+            outcome = "success" if decision.get("success") else "failed"
+            outcome_reason = decision.get("summary", "")
+            break
+
+        action = decision.get("action") or {}
+        step_number += 1
+        before_shot = current_shot
+
+        try:
+            _execute_gemini_action(sandbox, action)
+        except Exception as e:
+            history.append(f"Step {step_number}: action {action} FAILED TO EXECUTE ({e})")
+            continue
+
+        time.sleep(0.5)
+        after_shot = sandbox.screenshot()
+
+        before_path = audit.save_screenshot(before_shot, f"step_{step_number:03d}_before")
+        after_path = audit.save_screenshot(after_shot, f"step_{step_number:03d}_after")
+
+        verified, verify_reasoning = verify_step_gemini(
+            before_shot, after_shot, action, reasoning or "no stated expectation"
+        )
+
+        audit.record_step(StepRecord(
+            step_number=step_number,
+            action=action,
+            reasoning=reasoning,
+            before_screenshot=before_path,
+            after_screenshot=after_path,
+            verified=verified,
+            verification_reasoning=verify_reasoning,
+        ))
+
+        note = "" if verified else f" (verification note: {verify_reasoning})"
+        history.append(f"Step {step_number}: {reasoning}{note}")
+
+    audit.finish(outcome, outcome_reason)
+    return audit
+
+
+def run_task(task: str, start_url: str | None = None) -> AuditTrail:
+    """Dispatches to the configured provider (config.PROVIDER = 'gemini' or 'anthropic')."""
+    if PROVIDER == "anthropic":
+        return run_task_anthropic(task, start_url)
+    return run_task_gemini(task, start_url)
 
 
 if __name__ == "__main__":

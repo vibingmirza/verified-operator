@@ -17,7 +17,10 @@ services:
       - "7000:7000"
     environment:
       - SANDBOX_URL=http://sandbox:8000
-      - NOVNC_URL=http://localhost:6080/vnc.html?autoconnect=true&resize=scale
+      - NOVNC_URL=${NOVNC_URL:-http://localhost:6080/vnc.html?autoconnect=true&resize=scale}
+      - OPERATOR_PROVIDER=${OPERATOR_PROVIDER:-gemini}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - OPERATOR_MODEL=${OPERATOR_MODEL:-claude-sonnet-4-6}
     depends_on:
