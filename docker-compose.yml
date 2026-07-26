@@ -1,0 +1,24 @@
+version: "3.8"
+
+services:
+  sandbox:
+    build: ./sandbox
+    ports:
+      - "6080:6080"   # noVNC (watch the agent work, in-browser)
+      - "5900:5900"   # raw VNC (optional)
+      - "8000:8000"   # action server API
+    shm_size: "1gb"
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    ports:
+      - "7000:7000"
+    environment:
+      - SANDBOX_URL=http://sandbox:8000
+      - NOVNC_URL=http://localhost:6080/vnc.html?autoconnect=true&resize=scale
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPERATOR_MODEL=${OPERATOR_MODEL:-claude-sonnet-4-6}
+    depends_on:
+      - sandbox

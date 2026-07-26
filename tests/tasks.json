@@ -1,0 +1,5 @@
+[
+  { "task": "Search for 'weather in Lahore' and report the top result", "start_url": "https://www.google.com" },
+  { "task": "Go to Wikipedia and search for 'Alan Turing'", "start_url": "https://www.wikipedia.org" },
+  { "task": "Search for 'best pizza recipe' and open the first result", "start_url": "https://www.google.com" }
+]
